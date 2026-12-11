@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
@@ -28,6 +29,11 @@ public class ChatServiceImpl implements ChatService {
 
 	public static final String AI_UNAVAILABLE_MESSAGE =
 		"The AI assistant is temporarily unavailable. Please try again in a moment.";
+
+	public static final String ACCESS_DENIED_MESSAGE = "You do not have access to the AI assistant.";
+
+	public static final String API_KEY_REJECTED_MESSAGE =
+		"The AI model rejected the request because the API key is missing or invalid.";
 
 	private static final Logger log = LoggerFactory.getLogger(ChatServiceImpl.class);
 
@@ -63,11 +69,11 @@ public class ChatServiceImpl implements ChatService {
 			List<ToolResult> toolCalls = sink.asFlux().collectList().block();
 			return new ChatResponse(content == null ? "" : content, conversationId, toolCalls, null);
 		} catch (Exception ex) {
-			// UC01/UC02 alternative flow: degrade gracefully rather than surfacing a raw failure.
+			// UC01/UC02 alternative flow: one plain message, never the raw provider text.
 			log.error("Chat request failed for conversation {}", conversationId, ex);
 			sink.tryEmitComplete();
 			String error = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
-			return new ChatResponse(AI_UNAVAILABLE_MESSAGE, conversationId, List.of(), error);
+			return new ChatResponse(assistantErrorMessage(ex), conversationId, List.of(), error);
 		}
 	}
 
@@ -111,13 +117,32 @@ public class ChatServiceImpl implements ChatService {
 			Flux.merge(tokens, toolFrames),
 			Flux.just(encoder.textEnd(textId), encoder.finish(), encoder.done())
 		).onErrorResume(ex -> {
-			// The detail stays in the server log; the frame carries a generic message.
-			// A provider exception otherwise reaches the browser verbatim — an unauthorised
-			// key echoes its own prefix back, along with internal class names.
+			// One error frame and a normal termination. Throwing here would send the container
+			// to /error after these bytes are already committed.
+			// The frame stays free of provider internals: an unauthorised key echoes its own prefix.
 			log.error("Chat stream failed for conversation {}", conversationId, ex);
 			toolEvents.tryEmitComplete();
-			return Flux.just(encoder.error(AI_UNAVAILABLE_MESSAGE), encoder.finish(), encoder.done());
+			return Flux.just(encoder.error(assistantErrorMessage(ex)), encoder.finish(), encoder.done());
 		}).doOnCancel(() -> toolEvents.tryEmitComplete());
+	}
+
+	/**
+	 * Access denied is not an outage, and a rejected model key is not a generic outage either.
+	 * The provider's own text is never returned: it can include the key prefix.
+	 */
+	static String assistantErrorMessage(Throwable error) {
+		Throwable current = error;
+		while (current != null) {
+			if (current instanceof AccessDeniedException) {
+				return ACCESS_DENIED_MESSAGE;
+			}
+			String text = current.getMessage();
+			if (text != null && text.toLowerCase().contains("api key")) {
+				return API_KEY_REJECTED_MESSAGE;
+			}
+			current = current.getCause();
+		}
+		return AI_UNAVAILABLE_MESSAGE;
 	}
 
 	/**

@@ -22,10 +22,11 @@ spring:
     openai:
       api-key: ${OPENAI_API_KEY:}
       chat:
-        options:
-          # Env-overridable so dropping to the cheaper gpt-5.6-luna tier under
-          # quota pressure is a config change, not a redeploy.
-          model: ${OPENAI_CHAT_MODEL:gpt-5.6-terra}
+        # Env-overridable so dropping to the cheaper gpt-5.6-luna tier under
+        # quota pressure is a config change, not a redeploy.
+        model: ${OPENAI_CHAT_MODEL:gpt-5.6-terra}
+        # gpt-5.6-terra rejects function tools on /v1/chat/completions unless reasoning is off.
+        reasoning-effort: none
     chat:
       memory:
         repository:

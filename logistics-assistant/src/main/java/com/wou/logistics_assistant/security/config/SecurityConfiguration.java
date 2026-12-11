@@ -3,6 +3,7 @@ package com.wou.logistics_assistant.security.config;
 import com.wou.logistics_assistant.security.jwt.JwtAccessDeniedHandler;
 import com.wou.logistics_assistant.security.jwt.JwtAuthenticationEntryPoint;
 import com.wou.logistics_assistant.security.jwt.JwtAuthenticationFilter;
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -46,7 +47,13 @@ public class SecurityConfiguration {
 			.cors(cors -> cors.configurationSource(corsConfigurationSource))
 			.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 			.authorizeHttpRequests(auth -> auth
+				// POST /api/chat commits a stream, then Tomcat dispatches ASYNC and, on failure,
+				// ERROR to /error. Those dispatches do not repeat the stateless JWT check, so
+				// anyRequest().authenticated() denied the signed-in user and the error page
+				// tried to write a second body onto the committed stream.
+				.dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
 				.requestMatchers("/api/auth/**").permitAll()
+				.requestMatchers(HttpMethod.POST, "/api/chat").authenticated()
 				.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
 				.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 				.anyRequest().authenticated())

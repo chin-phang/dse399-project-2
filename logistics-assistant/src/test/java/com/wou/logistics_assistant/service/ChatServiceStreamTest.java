@@ -24,6 +24,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.security.access.AccessDeniedException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 import reactor.test.StepVerifier;
@@ -142,7 +143,18 @@ class ChatServiceStreamTest {
 
 		assertThat(errorFrame).doesNotContain("sk-abc123");
 		assertThat(errorFrame).doesNotContain("Incorrect API key");
-		assertThat(errorFrame).contains(ChatServiceImpl.AI_UNAVAILABLE_MESSAGE);
+		assertThat(errorFrame).contains(ChatServiceImpl.API_KEY_REJECTED_MESSAGE);
+		assertThat(errorFrame).doesNotContain(ChatServiceImpl.AI_UNAVAILABLE_MESSAGE);
+	}
+
+	@Test
+	void anAccessDenialIsNotDescribedAsTheAssistantBeingUnavailable() {
+		stubStream(Flux.error(new AccessDeniedException("Access Denied")));
+
+		String errorFrame = dataLines().stream().filter(frame -> frame.contains("\"type\":\"error\"")).findFirst().orElseThrow();
+
+		assertThat(errorFrame).contains(ChatServiceImpl.ACCESS_DENIED_MESSAGE);
+		assertThat(errorFrame).doesNotContain(ChatServiceImpl.AI_UNAVAILABLE_MESSAGE);
 	}
 
 	@Test

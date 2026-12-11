@@ -18,6 +18,21 @@ import type { NavigateFunction } from 'react-router'
 
 type AuthProviderProps = { children: ReactNode }
 
+const INVALID_CREDENTIALS = 'Invalid username or password'
+
+/** Login failures are ProblemDetail bodies (`detail`), not `{ message }`. Never surface Axios text. */
+function signInFailureMessage(errors: {
+    response?: { status?: number; data?: { detail?: unknown; message?: unknown } }
+}): string {
+    const data = errors?.response?.data
+    const detail = typeof data?.detail === 'string' ? data.detail.trim() : ''
+    const message = typeof data?.message === 'string' ? data.message.trim() : ''
+    if (errors?.response?.status === 401) {
+        return detail || INVALID_CREDENTIALS
+    }
+    return detail || message || 'Unable to sign in'
+}
+
 export type IsolatedNavigatorRef = {
     navigate: NavigateFunction
 }
@@ -93,7 +108,7 @@ function AuthProvider({ children }: AuthProviderProps) {
         } catch (errors: any) {
             return {
                 status: 'failed',
-                message: errors?.response?.data?.message || errors.toString(),
+                message: signInFailureMessage(errors),
             }
         }
     }
